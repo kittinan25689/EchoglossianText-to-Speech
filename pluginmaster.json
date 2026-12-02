@@ -1,0 +1,38 @@
+[
+  {
+    "Author": "lokinmodar",
+    "Contributors": [
+      "Limiana",
+      "Bluefissure",
+      "Soreenpeong",
+      "samulopez"
+    ],
+    "Name": "Echoglossian Thai Voice",
+    "InternalName": "EchoglossianThaiVoice",
+    "AssemblyVersion": "4.2601.1128.2349",
+    "Description": "Unofficial Echoglossian integration with Thai text-to-speech.",
+    "Punchline": "Thai dialogue translation and speech in one plugin.",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "Tags": [
+      "ffxiv",
+      "Dalamud",
+      "plugin",
+      "translation",
+      "UI",
+      "Utility"
+    ],
+    "IconUrl": "https://raw.githubusercontent.com/lokinmodar/Echoglossian/APIv4/images/icon.png",
+    "LoadPriority": 0,
+    "RepoUrl": "https://github.com/kittinan25689/EchoglossianText-to-Speech",
+    "DownloadLinkInstall": "https://github.com/kittinan25689/EchoglossianText-to-Speech/releases/download/v4.2601.1128.2349/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/kittinan25689/EchoglossianText-to-Speech/releases/download/v4.2601.1128.2349/latest.zip",
+    "DownloadLinkTesting": "https://github.com/kittinan25689/EchoglossianText-to-Speech/releases/download/v4.2601.1128.2349/latest.zip",
+    "TestingAssemblyVersion": "4.2601.1128.2349",
+    "LastUpdated": 1796225354,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadCount": 0,
+    "AcceptsFeedback": false
+  }
+]
