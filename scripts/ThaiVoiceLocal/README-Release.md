@@ -12,3 +12,6 @@ CI validates the DLL and ZIP, publishes versioned prereleases and updates plugin
 
 ## Offline female voice (4.2601.1128.2351)
 Select **Thai female - MakHam Paradee (offline, no key)** in the Text-to-Speech tab or `/eglotts`, test, and enable. Includes private Python runtime and PyThaiTTS 1.0.0 with its offline female ONNX model; no Python installation or network for synthesis. It is not Microsoft Premwadee. Existing engine settings are preserved; new users default to OfflineFemale. Build pipeline must pass offline synthesis before publishing. Local source builds require Python 3.12 x64 as well as .NET 10. The translation provider itself may still need Internet.
+
+## 4.2601.1128.2352
+Fix TypeInitializationException when Dalamud loads assemblies in memory: resolve bundled offline speech runtime using IDalamudPluginInterface.AssemblyLocation.DirectoryName, not reflection Assembly.Location. Missing files now show a diagnostic without crashing the TTS settings window.

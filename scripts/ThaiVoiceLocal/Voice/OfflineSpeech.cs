@@ -7,14 +7,32 @@ namespace EchoglossianThaiVoice;
 internal static class OfflineSpeech
 {
     private static readonly SemaphoreSlim Gate = new(1);
-    private static readonly string Runtime = Path.Combine(
-        Path.GetDirectoryName(typeof(OfflineSpeech).Assembly.Location)!, "ThaiVoicePython");
-    internal static bool Available => File.Exists(Path.Combine(Runtime, "python.exe")) &&
-        File.Exists(Path.Combine(Runtime, "worker.py"));
+    // Dalamud loads plugin assemblies from memory; Assembly.Location can be empty.
+    // Obtain the actual DLL directory from IDalamudPluginInterface.AssemblyLocation.
+    private static volatile string? runtimeDirectory;
+    internal static void Initialize(string? pluginDirectory)
+    {
+        runtimeDirectory = null;
+        if (!string.IsNullOrWhiteSpace(pluginDirectory) && Path.IsPathFullyQualified(pluginDirectory))
+            runtimeDirectory = Path.Combine(pluginDirectory, "ThaiVoicePython");
+    }
+
+    private static bool IsAvailable(string? directory) =>
+        !string.IsNullOrWhiteSpace(directory) &&
+        File.Exists(Path.Combine(directory, "python.exe")) &&
+        File.Exists(Path.Combine(directory, "worker.py"));
+
+    internal static bool Available => IsAvailable(runtimeDirectory);
+    internal static string Diagnostic => runtimeDirectory is null
+        ? "Offline voice directory not initialized. Reload the plugin."
+        : Available ? "Offline voice runtime found."
+        : "Offline voice files missing from the plugin folder. Reinstall the latest package.";
 
     internal static async Task SpeakAsync(string text, SpeechOptions options, CancellationToken token)
     {
-        if (!Available) throw new InvalidOperationException("Offline female voice runtime is missing. Reinstall the plugin.");
+        var runtime = runtimeDirectory;
+        if (runtime is null || !IsAvailable(runtime))
+            throw new InvalidOperationException(Diagnostic);
         if (text.Length > 2000) throw new InvalidOperationException("Dialogue is too long for offline speech.");
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -25,8 +43,8 @@ internal static class OfflineSpeech
             var ct = timeout.Token;
             var info = new ProcessStartInfo
             {
-                FileName = Path.Combine(Runtime, "python.exe"),
-                WorkingDirectory = Runtime,
+                FileName = Path.Combine(runtime, "python.exe"),
+                WorkingDirectory = runtime,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = true,
@@ -34,7 +52,7 @@ internal static class OfflineSpeech
                 RedirectStandardError = true,
                 StandardInputEncoding = new UTF8Encoding(false),
             };
-            info.ArgumentList.Add(Path.Combine(Runtime, "worker.py"));
+            info.ArgumentList.Add(Path.Combine(runtime, "worker.py"));
             info.Environment["HF_HUB_OFFLINE"] = "1";
             info.Environment["HF_HUB_DISABLE_TELEMETRY"] = "1";
             info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";

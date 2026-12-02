@@ -44,6 +44,7 @@ internal static class VoiceRuntime
                 pi = pluginInterface;
                 commands = commandManager;
                 configPath = Path.Combine(pi.GetPluginConfigDirectory(), "ThaiVoice.settings.json");
+                OfflineSpeech.Initialize(pluginInterface.AssemblyLocation.DirectoryName);
                 try { if (File.Exists(configPath)) config = global::System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(configPath)) ?? new(); }
                 catch { config = new(); }
                 windows = new WindowSystem("EchoglossianThaiVoice");
@@ -198,6 +199,7 @@ internal static class VoiceRuntime
             window = null;
             windows = null;
             commands = null;
+            OfflineSpeech.Initialize(null);
             pi = null;
         }
     }
@@ -255,7 +257,7 @@ internal static class VoiceRuntime
                 if (ImGui.RadioButton("Azure (online)", config.Engine == "Azure")) { config.Engine = "Azure"; Cancel(); Save(); }
                 if (config.Engine == "OfflineFemale")
                 {
-                    ImGui.TextWrapped(OfflineSpeech.Available ? "MakHamTTS Paradee: female Thai neural voice. Model and runtime bundled. No Internet or API key required for speech." : "Offline voice files missing. Reinstall the latest plugin package.");
+                    ImGui.TextWrapped(OfflineSpeech.Available ? "MakHamTTS Paradee: female Thai neural voice. Model and runtime bundled. No Internet or API key required for speech." : OfflineSpeech.Diagnostic);
                     ImGui.TextWrapped("This is a different voice from Microsoft Premwadee. First synthesis may take a moment.");
                 }
                 else if (config.Engine == "Windows")

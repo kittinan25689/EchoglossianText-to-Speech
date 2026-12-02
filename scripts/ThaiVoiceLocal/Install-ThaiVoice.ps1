@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $pin = 'a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$version = '4.2601.1128.2351'
+$version = '4.2601.1128.2352'
 $baseDir = Join-Path $env:LOCALAPPDATA 'EchoglossianThaiVoice'
 $repository = Join-Path $baseDir 'repository'
 $repoUrl = 'http://127.0.0.1:18765/pluginmaster.json'
@@ -431,6 +431,7 @@ internal static class VoiceRuntime
                 pi = pluginInterface;
                 commands = commandManager;
                 configPath = Path.Combine(pi.GetPluginConfigDirectory(), "ThaiVoice.settings.json");
+                OfflineSpeech.Initialize(pluginInterface.AssemblyLocation.DirectoryName);
                 try { if (File.Exists(configPath)) config = global::System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(configPath)) ?? new(); }
                 catch { config = new(); }
                 windows = new WindowSystem("EchoglossianThaiVoice");
@@ -585,6 +586,7 @@ internal static class VoiceRuntime
             window = null;
             windows = null;
             commands = null;
+            OfflineSpeech.Initialize(null);
             pi = null;
         }
     }
@@ -642,7 +644,7 @@ internal static class VoiceRuntime
                 if (ImGui.RadioButton("Azure (online)", config.Engine == "Azure")) { config.Engine = "Azure"; Cancel(); Save(); }
                 if (config.Engine == "OfflineFemale")
                 {
-                    ImGui.TextWrapped(OfflineSpeech.Available ? "MakHamTTS Paradee: female Thai neural voice. Model and runtime bundled. No Internet or API key required for speech." : "Offline voice files missing. Reinstall the latest plugin package.");
+                    ImGui.TextWrapped(OfflineSpeech.Available ? "MakHamTTS Paradee: female Thai neural voice. Model and runtime bundled. No Internet or API key required for speech." : OfflineSpeech.Diagnostic);
                     ImGui.TextWrapped("This is a different voice from Microsoft Premwadee. First synthesis may take a moment.");
                 }
                 else if (config.Engine == "Windows")
@@ -710,14 +712,32 @@ namespace EchoglossianThaiVoice;
 internal static class OfflineSpeech
 {
     private static readonly SemaphoreSlim Gate = new(1);
-    private static readonly string Runtime = Path.Combine(
-        Path.GetDirectoryName(typeof(OfflineSpeech).Assembly.Location)!, "ThaiVoicePython");
-    internal static bool Available => File.Exists(Path.Combine(Runtime, "python.exe")) &&
-        File.Exists(Path.Combine(Runtime, "worker.py"));
+    // Dalamud loads plugin assemblies from memory; Assembly.Location can be empty.
+    // Obtain the actual DLL directory from IDalamudPluginInterface.AssemblyLocation.
+    private static volatile string? runtimeDirectory;
+    internal static void Initialize(string? pluginDirectory)
+    {
+        runtimeDirectory = null;
+        if (!string.IsNullOrWhiteSpace(pluginDirectory) && Path.IsPathFullyQualified(pluginDirectory))
+            runtimeDirectory = Path.Combine(pluginDirectory, "ThaiVoicePython");
+    }
+
+    private static bool IsAvailable(string? directory) =>
+        !string.IsNullOrWhiteSpace(directory) &&
+        File.Exists(Path.Combine(directory, "python.exe")) &&
+        File.Exists(Path.Combine(directory, "worker.py"));
+
+    internal static bool Available => IsAvailable(runtimeDirectory);
+    internal static string Diagnostic => runtimeDirectory is null
+        ? "Offline voice directory not initialized. Reload the plugin."
+        : Available ? "Offline voice runtime found."
+        : "Offline voice files missing from the plugin folder. Reinstall the latest package.";
 
     internal static async Task SpeakAsync(string text, SpeechOptions options, CancellationToken token)
     {
-        if (!Available) throw new InvalidOperationException("Offline female voice runtime is missing. Reinstall the plugin.");
+        var runtime = runtimeDirectory;
+        if (runtime is null || !IsAvailable(runtime))
+            throw new InvalidOperationException(Diagnostic);
         if (text.Length > 2000) throw new InvalidOperationException("Dialogue is too long for offline speech.");
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -728,8 +748,8 @@ internal static class OfflineSpeech
             var ct = timeout.Token;
             var info = new ProcessStartInfo
             {
-                FileName = Path.Combine(Runtime, "python.exe"),
-                WorkingDirectory = Runtime,
+                FileName = Path.Combine(runtime, "python.exe"),
+                WorkingDirectory = runtime,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = true,
@@ -737,7 +757,7 @@ internal static class OfflineSpeech
                 RedirectStandardError = true,
                 StandardInputEncoding = new UTF8Encoding(false),
             };
-            info.ArgumentList.Add(Path.Combine(Runtime, "worker.py"));
+            info.ArgumentList.Add(Path.Combine(runtime, "worker.py"));
             info.Environment["HF_HUB_OFFLINE"] = "1";
             info.Environment["HF_HUB_DISABLE_TELEMETRY"] = "1";
             info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
