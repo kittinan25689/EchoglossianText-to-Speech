@@ -33,7 +33,7 @@ def main():
         if archive.testzip() is not None:
             raise SystemExit("Corrupt plugin archive.")
         names = archive.namelist()
-        required = {"LICENSE.txt", "UPSTREAM-NOTICE.txt", "Font/NotoSansThai-Medium.ttf"}
+        required = {"LICENSE.txt", "UPSTREAM-NOTICE.txt", "Font/NotoSansThai-Medium.ttf", "ThaiVoicePython/python.exe", "ThaiVoicePython/worker.py"}
         if not required.issubset(set(n.replace("\\", "/") for n in names)):
             raise SystemExit("Required resources or upstream notices missing.")
         manifests = [name for name in names if name == "EchoglossianThaiVoice.json"]
@@ -80,7 +80,7 @@ def main():
         # gh release create will fail safely if the tag/release already exists.
         run("gh", "release", "create", tag, str(package), "--repo", repo,
             "--target", sha, "--title", f"EchoglossianThaiVoice {version}",
-            "--notes", "Unofficial experimental fork with integrated Thai TTS. Requires Dalamud API 15 and either Thai SAPI voices or Azure Speech credentials. Disable stock Echoglossian and ThaiTextToTalk before loading. Build/package verified; not tested in-game. Upstream: lokinmodar/Echoglossian (a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1). Upstream license and notices included; licensing notices conflict. Not endorsed by the original author.",
+            "--notes", "Unofficial experimental fork with integrated Thai TTS. Includes bundled offline Thai female MakHamTTS Paradee voice; no API key required for that mode. Also supports Windows SAPI and Azure Speech. Requires Dalamud API 15. Disable stock Echoglossian and ThaiTextToTalk before loading. Build/package verified; not tested in-game. Upstream: lokinmodar/Echoglossian (a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1). Upstream license and notices included; licensing notices conflict. Not endorsed by the original author.",
             "--prerelease")
 
     release = json.loads(run("gh", "release", "view", tag, "--repo", repo, "--json", "assets,isDraft"))

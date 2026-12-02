@@ -114,7 +114,8 @@ internal static class VoiceRuntime
         {
             try
             {
-                if (options.Engine == "Windows") await WindowsSpeech.SpeakAsync(text, options, cts.Token);
+                if (options.Engine == "OfflineFemale") await OfflineSpeech.SpeakAsync(text, options, cts.Token);
+                else if (options.Engine == "Windows") await WindowsSpeech.SpeakAsync(text, options, cts.Token);
                 else await Azure.SpeakAsync(text, options, cts.Token);
                 if (!cts.IsCancellationRequested) status = "Ready";
             }
@@ -249,9 +250,15 @@ internal static class VoiceRuntime
                 ImGui.Separator();
                 var enabled = config.Enabled;
                 if (ImGui.Checkbox("Enable Thai speech", ref enabled)) Enable(enabled);
+                if (ImGui.RadioButton("Thai female - MakHam Paradee (offline, no key)", config.Engine == "OfflineFemale")) { config.Engine = "OfflineFemale"; Cancel(); Save(); }
                 if (ImGui.RadioButton("Windows (offline)", config.Engine == "Windows")) { config.Engine = "Windows"; Cancel(); Save(); }
                 if (ImGui.RadioButton("Azure (online)", config.Engine == "Azure")) { config.Engine = "Azure"; Cancel(); Save(); }
-                if (config.Engine == "Windows")
+                if (config.Engine == "OfflineFemale")
+                {
+                    ImGui.TextWrapped(OfflineSpeech.Available ? "MakHamTTS Paradee: female Thai neural voice. Model and runtime bundled. No Internet or API key required for speech." : "Offline voice files missing. Reinstall the latest plugin package.");
+                    ImGui.TextWrapped("This is a different voice from Microsoft Premwadee. First synthesis may take a moment.");
+                }
+                else if (config.Engine == "Windows")
                 {
                     if (ImGui.Button("Detect Thai voices"))
                     {

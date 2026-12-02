@@ -8,7 +8,7 @@ public sealed class Settings
 {
     public int Version { get; set; } = 1;
     public bool Enabled { get; set; }
-    public string Engine { get; set; } = "Windows";
+    public string Engine { get; set; } = "OfflineFemale";
     public string Region { get; set; } = "southeastasia";
     public string ProtectedKey { get; set; } = "";
     public string AzureVoice { get; set; } = "th-TH-PremwadeeNeural";
@@ -42,5 +42,5 @@ public sealed class Settings
 
 internal sealed record SpeechOptions(string Engine, string Region, string Key, string Voice, int Volume, int Rate)
 {
-    public bool Ready => Engine == "Windows" || (!string.IsNullOrWhiteSpace(Key) && Regex.IsMatch(Region, "^[a-z0-9]+$"));
+    public bool Ready => Engine is "Windows" or "OfflineFemale" || (!string.IsNullOrWhiteSpace(Key) && Regex.IsMatch(Region, "^[a-z0-9]+$"));
 }

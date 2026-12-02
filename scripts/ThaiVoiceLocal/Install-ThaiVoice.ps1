@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $pin = 'a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$version = '4.2601.1128.2350'
+$version = '4.2601.1128.2351'
 $baseDir = Join-Path $env:LOCALAPPDATA 'EchoglossianThaiVoice'
 $repository = Join-Path $baseDir 'repository'
 $repoUrl = 'http://127.0.0.1:18765/pluginmaster.json'
@@ -335,7 +335,7 @@ public sealed class Settings
 {
     public int Version { get; set; } = 1;
     public bool Enabled { get; set; }
-    public string Engine { get; set; } = "Windows";
+    public string Engine { get; set; } = "OfflineFemale";
     public string Region { get; set; } = "southeastasia";
     public string ProtectedKey { get; set; } = "";
     public string AzureVoice { get; set; } = "th-TH-PremwadeeNeural";
@@ -369,7 +369,7 @@ public sealed class Settings
 
 internal sealed record SpeechOptions(string Engine, string Region, string Key, string Voice, int Volume, int Rate)
 {
-    public bool Ready => Engine == "Windows" || (!string.IsNullOrWhiteSpace(Key) && Regex.IsMatch(Region, "^[a-z0-9]+$"));
+    public bool Ready => Engine is "Windows" or "OfflineFemale" || (!string.IsNullOrWhiteSpace(Key) && Regex.IsMatch(Region, "^[a-z0-9]+$"));
 }
 '@
 
@@ -501,7 +501,8 @@ internal static class VoiceRuntime
         {
             try
             {
-                if (options.Engine == "Windows") await WindowsSpeech.SpeakAsync(text, options, cts.Token);
+                if (options.Engine == "OfflineFemale") await OfflineSpeech.SpeakAsync(text, options, cts.Token);
+                else if (options.Engine == "Windows") await WindowsSpeech.SpeakAsync(text, options, cts.Token);
                 else await Azure.SpeakAsync(text, options, cts.Token);
                 if (!cts.IsCancellationRequested) status = "Ready";
             }
@@ -636,9 +637,15 @@ internal static class VoiceRuntime
                 ImGui.Separator();
                 var enabled = config.Enabled;
                 if (ImGui.Checkbox("Enable Thai speech", ref enabled)) Enable(enabled);
+                if (ImGui.RadioButton("Thai female - MakHam Paradee (offline, no key)", config.Engine == "OfflineFemale")) { config.Engine = "OfflineFemale"; Cancel(); Save(); }
                 if (ImGui.RadioButton("Windows (offline)", config.Engine == "Windows")) { config.Engine = "Windows"; Cancel(); Save(); }
                 if (ImGui.RadioButton("Azure (online)", config.Engine == "Azure")) { config.Engine = "Azure"; Cancel(); Save(); }
-                if (config.Engine == "Windows")
+                if (config.Engine == "OfflineFemale")
+                {
+                    ImGui.TextWrapped(OfflineSpeech.Available ? "MakHamTTS Paradee: female Thai neural voice. Model and runtime bundled. No Internet or API key required for speech." : "Offline voice files missing. Reinstall the latest plugin package.");
+                    ImGui.TextWrapped("This is a different voice from Microsoft Premwadee. First synthesis may take a moment.");
+                }
+                else if (config.Engine == "Windows")
                 {
                     if (ImGui.Button("Detect Thai voices"))
                     {
@@ -693,6 +700,91 @@ internal static class VoiceRuntime
 }
 '@
 
+$voiceFiles['OfflineSpeech.cs'] = @'
+using System.Diagnostics;
+using System.Text;
+using NAudio.Wave;
+
+namespace EchoglossianThaiVoice;
+
+internal static class OfflineSpeech
+{
+    private static readonly SemaphoreSlim Gate = new(1);
+    private static readonly string Runtime = Path.Combine(
+        Path.GetDirectoryName(typeof(OfflineSpeech).Assembly.Location)!, "ThaiVoicePython");
+    internal static bool Available => File.Exists(Path.Combine(Runtime, "python.exe")) &&
+        File.Exists(Path.Combine(Runtime, "worker.py"));
+
+    internal static async Task SpeakAsync(string text, SpeechOptions options, CancellationToken token)
+    {
+        if (!Available) throw new InvalidOperationException("Offline female voice runtime is missing. Reinstall the plugin.");
+        if (text.Length > 2000) throw new InvalidOperationException("Dialogue is too long for offline speech.");
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            var ct = timeout.Token;
+            var info = new ProcessStartInfo
+            {
+                FileName = Path.Combine(Runtime, "python.exe"),
+                WorkingDirectory = Runtime,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardInputEncoding = new UTF8Encoding(false),
+            };
+            info.ArgumentList.Add(Path.Combine(Runtime, "worker.py"));
+            info.Environment["HF_HUB_OFFLINE"] = "1";
+            info.Environment["HF_HUB_DISABLE_TELEMETRY"] = "1";
+            info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+            using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start offline voice.");
+            using var stop = ct.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            });
+            try
+            {
+                var errorTask = process.StandardError.ReadToEndAsync(ct);
+                using var wav = new MemoryStream();
+                var outputTask = process.StandardOutput.BaseStream.CopyToAsync(wav, ct);
+                var payload = global::System.Text.Json.JsonSerializer.Serialize(new { text, speed = 1.0 + options.Rate * 0.1 });
+                await process.StandardInput.WriteAsync(payload.AsMemory(), ct).ConfigureAwait(false);
+                process.StandardInput.Close();
+                await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(ct)).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (process.ExitCode != 0 || wav.Length < 44 || wav.Length > 9_000_000)
+                    throw new InvalidOperationException("Offline female synthesis failed. Reinstall plugin or try a shorter line.");
+                wav.Position = 0;
+                using var reader = new WaveFileReader(wav);
+                using var output = new WaveOutEvent();
+                output.Init(reader);
+                output.Volume = options.Volume / 100f;
+                output.Play();
+                try
+                {
+                    while (output.PlaybackState == PlaybackState.Playing)
+                        await Task.Delay(40, token).ConfigureAwait(false);
+                }
+                finally { output.Stop(); }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                throw new InvalidOperationException("Offline voice generation timed out.");
+            }
+            finally
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            }
+        }
+        finally { Gate.Release(); }
+    }
+}
+'@
+
     $voiceDir = Join-Path $root 'ThaiVoice'
     New-Item -ItemType Directory -Path $voiceDir | Out-Null
     foreach ($name in $voiceFiles.Keys) {
@@ -733,8 +825,9 @@ Upstream: lokinmodar/Echoglossian
 Source revision: a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1
 https://github.com/lokinmodar/Echoglossian/tree/a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1
 Copyright and upstream contributors retained in the manifest and original source.
-Changes: added Thai speech settings, Windows/Azure speech, dialogue lifecycle hooks,
+Changes: added Thai speech settings, Windows/Azure/Offline MakHam Paradee speech, dialogue lifecycle hooks,
 distinct assembly/plugin identity, and local/CI packaging.
+Offline model: PyThaiTTS 1.0.0 / MakHamTTS Paradee, PyThaiNLP (https://github.com/PyThaiNLP/PyThaiTTS; https://huggingface.co/pythainlp/MakHamTTS). Python and wheel license metadata included in ThaiVoicePython.
 Integration source and build recipe:
 https://github.com/kittinan25689/EchoglossianText-to-Speech/tree/thai-voice-local/scripts/ThaiVoiceLocal
 Upstream LICENSE.txt states CC BY 4.0; source file headers and project metadata
@@ -745,6 +838,102 @@ rights holder. No change to upstream licensing or claim of endorsement is made.
     # Do not include an old-identity manifest or build-generated zip.
     $oldManifest = Join-Path $output 'Echoglossian.json'
     if (Test-Path $oldManifest) { Remove-Item -LiteralPath $oldManifest }
+    # Bundle a private x64 Python runtime and installed wheels; do not install Python for players.
+    $pythonDir = Join-Path $output 'ThaiVoicePython'
+    $pythonZip = Join-Path $work 'python-embed.zip'
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile $pythonZip
+    if ((Get-FileHash -LiteralPath $pythonZip -Algorithm MD5).Hash.ToLowerInvariant() -ne 'fe8ef205f2e9c3ba44d0cf9954e1abd3') { throw 'Python runtime checksum mismatch.' }
+    Expand-Archive -LiteralPath $pythonZip -DestinationPath $pythonDir
+    $site = Join-Path $pythonDir 'Lib/site-packages'
+    New-Item -ItemType Directory -Path $site -Force | Out-Null
+    $builderPython = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $builderPython) { throw 'Building locally requires Python 3.12 x64. The published plugin bundles Python.' }
+    & python -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
+    if ($LASTEXITCODE -ne 0) { throw 'Build requires Python 3.12 x64.' }
+    & python -m pip install --disable-pip-version-check --only-binary=:all: --no-compile --target $site 'pythaitts==1.0.0'
+    if ($LASTEXITCODE -ne 0) { throw 'Offline voice dependencies failed to install.' }
+    [IO.File]::WriteAllLines((Join-Path $pythonDir 'python312._pth'), @('python312.zip', '.', 'Lib\site-packages', 'import site'), $utf8)
+    $worker = @'
+"""Offline Thai female speech worker; stdin JSON, stdout PCM WAV, no network."""
+import contextlib
+import io
+import json
+import os
+import socket
+import sys
+import wave
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+
+def no_network(*args, **kwargs):
+    raise RuntimeError("Offline voice: network disabled")
+
+socket.socket.connect = no_network
+socket.socket.connect_ex = no_network
+socket.create_connection = no_network
+socket.getaddrinfo = no_network
+
+def synthesize(text, speed):
+    import numpy as np
+    from pythaitts import TTS
+    tts = TTS(pretrained="makham_paradee", intra_op_threads=2)
+    chunks = []
+    # The documented stream API splits text at the model phoneme limit.
+    for chunk in tts.stream(text, return_type="waveform", max_phonemes=350, speed=speed):
+        audio = np.asarray(chunk, dtype=np.float32).reshape(-1)
+        if audio.size:
+            chunks.append(audio)
+    if not chunks:
+        raise ValueError("No audio generated")
+    audio = np.concatenate(chunks)
+    if audio.size > 24_000 * 180 or not np.all(np.isfinite(audio)):
+        raise ValueError("Invalid or oversized audio")
+    pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
+    result = io.BytesIO()
+    with wave.open(result, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(pcm.tobytes())
+    return result.getvalue()
+
+def main():
+    if "--self-test" in sys.argv:
+        # Test the exact bundled worker, including Thai digits and English text.
+        with contextlib.redirect_stdout(sys.stderr):
+            wav = synthesize("สวัสดีค่ะ นักรบแห่งแสง ยินดีต้อนรับ มี 3 ภารกิจใน FFXIV", 1.0)
+        with wave.open(io.BytesIO(wav), "rb") as wf:
+            assert wf.getframerate() == 24000 and wf.getnframes() > 2400
+        print("Offline Thai female voice smoke test passed:", len(wav), "bytes")
+        return
+    data = json.loads(sys.stdin.buffer.read(65536).decode("utf-8"))
+    text = data["text"]
+    speed = float(data["speed"])
+    if not isinstance(text, str) or not 0 < len(text) <= 2000 or not 0.5 <= speed <= 1.5:
+        raise ValueError("Invalid speech request")
+    with contextlib.redirect_stdout(sys.stderr):
+        wav = synthesize(text, speed)
+    sys.stdout.buffer.write(wav)
+    sys.stdout.buffer.flush()
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        # Never echo translated dialogue or request JSON to logs.
+        print(type(e).__name__, file=sys.stderr)
+        sys.exit(1)
+'@
+    [IO.File]::WriteAllText((Join-Path $pythonDir 'worker.py'), $worker, $utf8)
+    $env:HF_HUB_OFFLINE = '1'
+    $env:HF_HUB_DISABLE_TELEMETRY = '1'
+    $env:TRANSFORMERS_OFFLINE = '1'
+    & (Join-Path $pythonDir 'python.exe') (Join-Path $pythonDir 'worker.py') --self-test
+    if ($LASTEXITCODE -ne 0) { throw 'Offline female voice synthesis test failed.' }
+    Write-Host 'OFFLINE FEMALE VOICE VERIFIED'
+
     $stage = Join-Path $work 'repository'
     New-Item -ItemType Directory -Path $stage | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -752,7 +941,7 @@ rights holder. No change to upstream licensing or claim of endorsement is made.
     [IO.Compression.ZipFile]::CreateFromDirectory($output, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
     $archiveCheck = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
-        foreach ($required in @('EchoglossianThaiVoice.dll','EchoglossianThaiVoice.json','Font/NotoSansThai-Medium.ttf')) {
+        foreach ($required in @('EchoglossianThaiVoice.dll','EchoglossianThaiVoice.json','Font/NotoSansThai-Medium.ttf','ThaiVoicePython/python.exe','ThaiVoicePython/worker.py')) {
             if (-not ($archiveCheck.Entries | Where-Object { $_.FullName.Replace('\','/') -eq $required })) { throw "Package missing $required" }
         }
     } finally { $archiveCheck.Dispose() }
