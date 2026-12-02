@@ -25,6 +25,12 @@ internal static class VoiceRuntime
     private static CancellationTokenSource? active;
     private static Task? activeTask;
     private static bool started;
+    private static bool commandRegistered;
+    private static long receivedThai;
+    private static long spokenLines;
+    private static string lastSurface = "None";
+    private static string lastTarget = "-";
+    private static string initializationStatus = "Not initialized";
     private static volatile string status = "Ready";
     private const string Command = "/eglotts";
 
@@ -43,13 +49,18 @@ internal static class VoiceRuntime
                 windows = new WindowSystem("EchoglossianThaiVoice");
                 window = new VoiceWindow();
                 windows.AddWindow(window);
-                if (!commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open integrated Thai voice settings; on / off / test / stop" }))
-                    throw new InvalidOperationException("Command already in use.");
                 pi.UiBuilder.Draw += windows.Draw;
                 started = true;
+                initializationStatus = "Initialized";
+                try
+                {
+                    commandRegistered = commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "Open integrated Thai voice settings; on / off / test / stop" });
+                    if (!commandRegistered) initializationStatus = "Initialized; /eglotts unavailable (command collision). Use Text-to-Speech tab.";
+                }
+                catch { initializationStatus = "Initialized; command registration failed. Use Text-to-Speech tab."; }
             }
         }
-        catch { status = "Unable to initialize integrated TTS"; }
+        catch (Exception ex) { initializationStatus = "TTS initialization failed: " + ex.GetType().Name; status = initializationStatus; }
     }
 
     internal static void Publish(string surface, int request, string original, string language, string translated)
@@ -59,15 +70,20 @@ internal static class VoiceRuntime
         {
             lock (Gate)
             {
-                if (!started || !config.Enabled || (playingSurface == "test" && activeTask is { IsCompleted: false }) ||
-                    !string.Equals(language, "th", StringComparison.OrdinalIgnoreCase) && !string.Equals(language, "th-TH", StringComparison.OrdinalIgnoreCase) ||
+                if (!started) return;
+                lastSurface = surface;
+                lastTarget = language;
+                if ((!string.Equals(language, "th", StringComparison.OrdinalIgnoreCase) && !string.Equals(language, "th-TH", StringComparison.OrdinalIgnoreCase)) ||
                     string.IsNullOrWhiteSpace(translated) || !ThaiText.ContainsThai(translated)) return;
+                receivedThai++;
+                if (!config.Enabled || (playingSurface == "test" && activeTask is { IsCompleted: false })) return;
                 var line = (request, original, translated);
                 if (playingSurface == "Talk" && surface == "BattleTalk" && activeTask is { IsCompleted: false }) return;
                 if (Spoken.TryGetValue(surface, out var previous) && previous == line) return;
                 var options = config.Snapshot();
                 if (!options.Ready) { status = "Configure Azure key and region."; return; }
                 Spoken[surface] = line;
+                spokenLines++;
                 Start(surface, translated, options);
             }
         }
@@ -175,12 +191,35 @@ internal static class VoiceRuntime
             Cancel();
             Spoken.Clear();
             if (pi is not null && windows is not null) pi.UiBuilder.Draw -= windows.Draw;
-            commands?.RemoveHandler(Command);
+            if (commandRegistered) commands?.RemoveHandler(Command);
+            commandRegistered = false;
             windows?.RemoveAllWindows();
             window = null;
             windows = null;
             commands = null;
             pi = null;
+        }
+    }
+
+    internal static void DrawInline()
+    {
+        lock (Gate)
+        {
+            ImGui.TextWrapped("Integrated Thai Text-to-Speech");
+            ImGui.TextWrapped("Runtime: " + initializationStatus);
+            if (started && window is not null) window.DrawControls();
+            else ImGui.TextWrapped("Speech is not initialized. Reload the plugin and check dalamud.log.");
+        }
+    }
+
+    internal static void DrawHeader()
+    {
+        lock (Gate)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Thai Voice Settings") && window is not null) window.IsOpen = true;
+            ImGui.SameLine();
+            ImGui.TextDisabled(started ? (config.Enabled ? "TTS ON" : "TTS OFF") : "TTS not initialized");
         }
     }
 
@@ -197,9 +236,17 @@ internal static class VoiceRuntime
 
         public override void Draw()
         {
-            lock (Gate)
+            lock (Gate) DrawControls();
+        }
+
+        internal void DrawControls()
+        {
+            ImGui.PushID("ThaiVoiceControls");
+            try
             {
                 ImGui.TextWrapped("Speak Thai translations directly from Echoglossian. Talk and BattleTalk. No clipboard or database polling.");
+                ImGui.TextWrapped("Enable the option below, select a Thai voice, and press Test Thai voice.");
+                ImGui.Separator();
                 var enabled = config.Enabled;
                 if (ImGui.Checkbox("Enable Thai speech", ref enabled)) Enable(enabled);
                 if (ImGui.RadioButton("Windows (offline)", config.Engine == "Windows")) { config.Engine = "Windows"; Cancel(); Save(); }
@@ -248,7 +295,12 @@ internal static class VoiceRuntime
                 ImGui.SameLine();
                 if (ImGui.Button("Stop")) Cancel();
                 ImGui.TextWrapped("Status: " + status);
+                ImGui.Separator();
+                ImGui.TextWrapped($"Thai translation events received: {receivedThai} | Dialogue speech requests: {spokenLines}");
+                ImGui.TextWrapped($"Last dialogue surface: {lastSurface} | Target: {lastTarget}");
+                ImGui.TextWrapped("If events remain zero, enable Thai translation and Talk / BattleTalk in Echoglossian. If events increase but no audio, test your voice engine above.");
             }
+            finally { ImGui.PopID(); }
         }
     }
 }
