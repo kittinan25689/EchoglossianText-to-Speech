@@ -319,7 +319,7 @@ internal static class VoiceRuntime
                 pi = pluginInterface;
                 commands = commandManager;
                 configPath = Path.Combine(pi.GetPluginConfigDirectory(), "ThaiVoice.settings.json");
-                try { if (File.Exists(configPath)) config = JsonSerializer.Deserialize<Settings>(File.ReadAllText(configPath)) ?? new(); }
+                try { if (File.Exists(configPath)) config = global::System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(configPath)) ?? new(); }
                 catch { config = new(); }
                 windows = new WindowSystem("EchoglossianThaiVoice");
                 window = new VoiceWindow();
@@ -411,7 +411,7 @@ internal static class VoiceRuntime
         {
             Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
             var temp = configPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(temp, global::System.Text.Json.JsonSerializer.Serialize(config, new global::System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             File.Move(temp, configPath, true);
         }
         catch { status = "Unable to save voice settings."; }
