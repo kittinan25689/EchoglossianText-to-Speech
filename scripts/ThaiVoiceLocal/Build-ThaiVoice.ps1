@@ -1,4 +1,4 @@
-param([switch]$CI)
+﻿param([switch]$CI)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $pin = 'a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1'
