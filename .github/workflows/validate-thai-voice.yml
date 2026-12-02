@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: thai-voice-local-validation
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
@@ -16,6 +19,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Compile local integration (no publication)
+      - name: Compile and validate local Dalamud package (no publication)
         shell: pwsh
-        run: ./scripts/ThaiVoiceLocal/Build-ThaiVoice.ps1 -CI
+        run: ./scripts/ThaiVoiceLocal/Install-ThaiVoice.ps1 -CI
