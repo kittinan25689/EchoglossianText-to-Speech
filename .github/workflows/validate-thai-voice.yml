@@ -1,4 +1,4 @@
-name: Validate local Thai voice integration
+name: Build and publish Echoglossian Thai Voice
 on:
   push:
     branches: [thai-voice-local]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: thai-voice-local-validation
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
@@ -19,6 +19,31 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Compile and validate local Dalamud package (no publication)
+      - name: Build and verify Dalamud package
         shell: pwsh
-        run: ./scripts/ThaiVoiceLocal/Install-ThaiVoice.ps1 -CI
+        run: ./scripts/ThaiVoiceLocal/Install-ThaiVoice.ps1 -CI -ExportPackage (Join-Path $env:RUNNER_TEMP 'thai-voice-release')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoglossianThaiVoice
+          path: ${{ runner.temp }}/thai-voice-release/latest.zip
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/thai-voice-local'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: EchoglossianThaiVoice
+          path: dist
+      - name: Publish release and custom repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ThaiVoiceLocal/publish_plugin.py dist/latest.zip

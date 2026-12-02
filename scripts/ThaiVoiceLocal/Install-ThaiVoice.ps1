@@ -1,4 +1,4 @@
-﻿param([switch]$CI, [switch]$Rebuild)
+﻿param([switch]$CI, [switch]$Rebuild, [string]$ExportPackage)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $pin = 'a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1'
@@ -139,7 +139,7 @@ try {
     $originalManifest = Get-Content -LiteralPath (Join-Path $root 'Echoglossian.json') -Raw | ConvertFrom-Json
     $originalManifest.Name = 'Echoglossian Thai Voice'
     $originalManifest.InternalName = 'EchoglossianThaiVoice'
-    $originalManifest.Description = 'Local Echoglossian integration with Thai text-to-speech.'
+    $originalManifest.Description = 'Unofficial Echoglossian integration with Thai text-to-speech.'
     $originalManifest.Punchline = 'Thai dialogue translation and speech in one plugin.'
     $originalManifest.RepoUrl = 'https://github.com/kittinan25689/EchoglossianText-to-Speech'
     $originalManifest | Add-Member -NotePropertyName AssemblyVersion -NotePropertyValue $version -Force
@@ -658,6 +658,22 @@ internal static class VoiceRuntime
     }
     if (-not (Test-Path (Join-Path $output 'Font/NotoSansThai-Medium.ttf'))) { throw 'Thai font missing.' }
     [IO.File]::WriteAllText((Join-Path $output 'EchoglossianThaiVoice.json'), ($originalManifest | ConvertTo-Json -Depth 20), $utf8)
+    Copy-Item -LiteralPath (Join-Path $root 'LICENSE.txt') -Destination (Join-Path $output 'LICENSE.txt')
+    $notice = @'
+Echoglossian Thai Voice — unofficial modified build.
+Upstream: lokinmodar/Echoglossian
+Source revision: a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1
+https://github.com/lokinmodar/Echoglossian/tree/a2ac7b3bf248a8397fd3bb9d09a978b7b3a200e1
+Copyright and upstream contributors retained in the manifest and original source.
+Changes: added Thai speech settings, Windows/Azure speech, dialogue lifecycle hooks,
+distinct assembly/plugin identity, and local/CI packaging.
+Integration source and build recipe:
+https://github.com/kittinan25689/EchoglossianText-to-Speech/tree/thai-voice-local/scripts/ThaiVoiceLocal
+Upstream LICENSE.txt states CC BY 4.0; source file headers and project metadata
+state CC BY-NC-ND 4.0. These notices conflict and have not been clarified by the
+rights holder. No change to upstream licensing or claim of endorsement is made.
+'@
+    [IO.File]::WriteAllText((Join-Path $output 'UPSTREAM-NOTICE.txt'), $notice, $utf8)
     # Do not include an old-identity manifest or build-generated zip.
     $oldManifest = Join-Path $output 'Echoglossian.json'
     if (Test-Path $oldManifest) { Remove-Item -LiteralPath $oldManifest }
@@ -681,6 +697,12 @@ internal static class VoiceRuntime
     [IO.File]::WriteAllText((Join-Path $stage 'pluginmaster.json'), (ConvertTo-Json -InputObject @($originalManifest) -Depth 20), $utf8)
     $validated = Get-Content -Raw (Join-Path $stage 'pluginmaster.json') | ConvertFrom-Json
     if (@($validated).Count -ne 1 -or $validated[0].InternalName -ne 'EchoglossianThaiVoice') { throw 'Repository manifest verification failed.' }
+    if ($ExportPackage) {
+        if (-not $CI) { throw 'ExportPackage is reserved for CI.' }
+        $target = [IO.Path]::GetFullPath($ExportPackage)
+        New-Item -ItemType Directory -Path $target -Force | Out-Null
+        Copy-Item -LiteralPath $zip -Destination (Join-Path $target 'latest.zip') -Force
+    }
     Write-Host 'BUILD AND LOCAL PACKAGE PASSED' -ForegroundColor Green
     Write-Host $plugin
     if (-not $CI) {
